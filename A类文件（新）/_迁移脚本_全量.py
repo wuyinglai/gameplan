@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
 # 全量迁移 v2：动态按 ## 标题切分（不依赖行号快照，永不漂移）
 # 规则：每组 = 标题前缀列表（按顺序）；组 i 从它的前缀行开始，到下一组前缀行为止；首组之前的文件头 → NA.0
-import io, os
+# 用法：python _迁移脚本_全量.py            → 重新生成 + 列出「陈旧文件」（本脚本不再产出的旧文件）
+#       python _迁移脚本_全量.py --archive  → 同上，并把陈旧文件挪进归档目录（不删除；git 已跟踪的用 git mv 保留历史）
+import io, os, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC_DIR = os.path.join(os.path.dirname(HERE), "A类文件", "正文")
+ARCHIVE = os.path.join(os.path.dirname(HERE), "90_历史与废案", "28_新A类旧切分件_归档_20261124")
+ARCHIVE_ON = "--archive" in sys.argv
 
 JOBS = [
  ("第1A类_地图与商路系统_权威口径", [
@@ -15,6 +19,7 @@ JOBS = [
    ("## 5. 移动消耗", "移动消耗与补给惩罚"),
    ("## 6. 安全点", "安全点"),
    ("## 7. 路线分类", "路线分类与中继点"),
+   ("## 8. 玩家路线决策", "路线决策（地图上自己走）"),
    ("## 9. 地图侦察", "地图侦察机制（信息等级）"),
    ("## 10. 经济参考", "经济参考"),
    ("## 11. 不做内容", "不做内容"),
@@ -50,7 +55,7 @@ JOBS = [
    ("## 13. ", "战斗基础规则（一场战斗的完整演算）"),
  ]),
  ("第5A类_天气与事件系统_权威口径", [
-   ("## 0. 总定位", "总定位"),
+   ("## 0. 总定位", "五个子模块与运行顺序"),
    ("## 1. 时间结算", "时间结算系统"),
    ("## 2. 天气系统", "天气系统"),
    ("## 3. 外部事件", "外部事件系统"),
@@ -98,10 +103,14 @@ JOBS = [
    ("## 九、资源与损耗", "资源与损耗"),
    ("## 十、不做内容", "不做内容与关联系统"),
  ]),
- ("第10A类_订单与贸易_权威口径", [
+ ("第10A类_经济系统_权威口径", [
    ("## 一、交易", "交易与讲价系统"),
    ("## 二、订单系统", "订单系统"),
    ("## 三、跨城物价", "跨城物价与跑商"),
+   ("## 四、产业经营系统", "产业经营系统"),
+   ("## 五、商会商队招募", "商会商队招募与贸易委托"),
+   ("## 六、复杂度控制", "复杂度控制"),
+   ("## 七、", "与现有A类的关系"),
  ]),
 ]
 
@@ -123,14 +132,32 @@ for folder, groups in JOBS:
         (starts[i], (starts[i + 1] if i + 1 < len(starts) else len(lines)), groups[i][1])
         for i in range(len(groups))
     ]
+    generated = set()
     for n, (s, e, title) in enumerate(blocks):
         body = "\n".join(lines[s:e])
-        header = ("# %s.%d %s\n\n> **来源**：`A类文件\\正文\\%s.md` 第 %d–%d 行 · 复制迁移 2026-10-28"
-                  "（🔴 迁移只搬不修，原文一字未动 · 动态标题切分 v2）\n"
+        header = ("# %s.%d %s\n\n> **来源**：`A类文件\\正文\\%s.md` 第 %d–%d 行 · 最近同步 %s"
+                  "（复制件，原文一字未动 · 要改请改旧 A 类正文，再重跑 `_迁移脚本_全量.py`）\n"
                   "> **系统**：%s · **迁移期权威源仍为旧 A 类**\n\n") % (
-              tag, n, title, folder, s + 1, e, tag)
-        with io.open(os.path.join(outdir, "%s.%d_%s.md" % (tag, n, title)),
-                     "w", encoding="utf-8", newline="\n") as f:
+                      tag, n, title, folder, s + 1, e, time.strftime("%Y-%m-%d"), tag)
+        fn = "%s.%d_%s.md" % (tag, n, title)
+        generated.add(fn)
+        with io.open(os.path.join(outdir, fn), "w", encoding="utf-8", newline="\n") as f:
             f.write(header + body + "\n")
     print("OK", folder, len(blocks), "个文件")
+    # 陈旧文件 = 本脚本不再产出的文件（切分规则改过、或被改名后留下的旧件）；不删，只报告 / 归档
+    for stale in sorted(os.listdir(outdir)):
+        if stale.endswith(".md") and stale not in generated:
+            dst_dir = os.path.join(ARCHIVE, folder)
+            os.makedirs(dst_dir, exist_ok=True)
+            dst = os.path.join(dst_dir, stale)
+            tracked = subprocess.run(["git", "ls-files", "--error-unmatch", os.path.join(outdir, stale)],
+                                     capture_output=True).returncode == 0
+            if ARCHIVE_ON and not os.path.exists(dst):
+                if tracked:
+                    subprocess.run(["git", "mv", os.path.join(outdir, stale), dst], check=True)
+                else:
+                    os.rename(os.path.join(outdir, stale), dst)
+                print("   已归档陈旧文件：", stale)
+            else:
+                print("   ⚠️ 陈旧文件（本脚本不再产出，重号来源）：", stale)
 print("ALL DONE")
